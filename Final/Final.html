@@ -1,0 +1,726 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Grocery Access Across Seattle</title>
+    <link href="https://api.mapbox.com/mapbox-gl-js/v3.6.0/mapbox-gl.css"
+          rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@turf/turf@7/turf.min.js"></script>
+    <script src="https://api.mapbox.com/mapbox-gl-js/v3.6.0/mapbox-gl.js"></script>
+    <style>
+        body {
+            margin: 0;
+            font-family: Arial, sans-serif;
+            background-color: #f3f5f2;
+            color: #24352c;
+        }
+        header {
+            background-color: #173c32;
+            color: white;
+            padding: 25px 4%;
+        }
+        h1 {
+            margin-bottom: 8px;
+        }
+        header p {
+            color: #d8e5df;
+        }
+        main {
+            padding: 20px;
+        }
+        .controls {
+            display: flex;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 15px;
+            background: white;
+            padding: 15px;
+            margin-bottom: 15px;
+            border-radius: 8px;
+        }
+        button, select {
+            padding: 9px;
+            border: 1px solid #ccc;
+            border-radius: 5px;
+            background: white;
+            cursor: pointer;
+        }
+        .dashboard {
+            display: grid;
+            grid-template-columns: 3fr 1fr;
+            gap: 15px;
+            align-items: start;
+        }
+        .panel {
+            background: white;
+            padding: 18px;
+            border-radius: 9px;
+            border: 1px solid #e0e6e1;
+        }
+        #map {
+            height: 850px;
+            width: 100%;
+        }
+        .sidebar {
+            display: flex;
+            flex-direction: column;
+            gap: 15px;
+        }
+        .metrics {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 10px;
+        }
+        .metric {
+            background: #f1f5f1;
+            padding: 12px;
+            border-radius: 7px;
+        }
+        .metric span {
+            display: block;
+            font-size: 12px;
+            color: #66766c;
+        }
+        .metric strong {
+            display: block;
+            margin-top: 8px;
+            font-size: 20px;
+        }
+        .featured {
+            grid-column: span 2;
+            background: #e4f0e7;
+        }
+        .legend {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 12px;
+            margin-top: 15px;
+            font-size: 12px;
+        }
+        .legend-item {
+            display: flex;
+            align-items: center;
+            gap: 5px;
+        }
+        .swatch {
+            width: 13px;
+            height: 13px;
+            border-radius: 3px;
+        }
+        .store-dot {
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+            background: #e77c36;
+        }
+        .chart-container {
+            height: 500px;
+            overflow-y: auto;
+        }
+        .description {
+            margin-top: 15px;
+            line-height: 1.6;
+        }
+        footer {
+            text-align: center;
+            padding: 20px;
+            color: #66766c;
+            font-size: 12px;
+        }
+    </style>
+</head>
+<body>
+    <header>
+        <h1>Grocery Access Across Seattle</h1>
+        <p>
+            Exploring differences in grocery store access
+            across Seattle neighborhoods.
+        </p>
+    </header>
+    <main>
+        <!-- MAP CONTROLS -->
+        <section class="controls">
+            <label for="neighborhoodSelect">
+                Select neighborhood:
+            </label>
+            <select id="neighborhoodSelect">
+                <option value="">Choose a neighborhood</option>
+            </select>
+            <label>
+                <input type="checkbox" id="storeToggle" checked>
+                Show grocery stores
+            </label>
+            <button id="resetButton">
+                Reset map
+            </button>
+        </section>
+        <!-- DASHBOARD -->
+        <section class="dashboard">
+            <!-- MAP PANEL -->
+            <div class="panel">
+                <h2>Grocery Store Access</h2>
+                <p>
+                    Grocery stores per 10,000 residents
+                </p>
+                <div id="map"></div>
+                <!-- LEGEND -->
+                <div class="legend">
+                    <strong>Store access rate:</strong>
+                    <div class="legend-item">
+                        <div class="swatch" style="background:#f0f3df"></div>
+                        0–0.1
+                    </div>
+                    <div class="legend-item">
+                        <div class="swatch" style="background:#d2e5b4"></div>
+                        0.1–1
+                    </div>
+                    <div class="legend-item">
+                        <div class="swatch" style="background:#a8d18b"></div>
+                        1–2
+                    </div>
+                    <div class="legend-item">
+                        <div class="swatch" style="background:#74b77b"></div>
+                        2–4
+                    </div>
+                    <div class="legend-item">
+                        <div class="swatch" style="background:#398b68"></div>
+                        4–8
+                    </div>
+                    <div class="legend-item">
+                        <div class="swatch" style="background:#185b49"></div>
+                        8+
+                    </div>
+                    <div class="legend-item">
+                        <div class="store-dot"></div>
+                        Grocery store
+                    </div>
+                </div>
+            </div>
+            <!-- SIDEBAR -->
+            <div class="sidebar">
+                <!-- NEIGHBORHOOD INFORMATION -->
+                <div class="panel">
+                    <h2 id="selectedName">
+                        Seattle Overview
+                    </h2>
+                    <p id="selectionPrompt">
+                        Click a neighborhood to see its information.
+                    </p>
+                    <div class="metrics">
+                        <div class="metric">
+                            <span>Population</span>
+                            <strong id="population">—</strong>
+                        </div>
+                        <div class="metric">
+                            <span>Grocery stores</span>
+                            <strong id="storeCount">—</strong>
+                        </div>
+                        <div class="metric featured">
+                            <span>Stores per 10,000 residents</span>
+                            <strong id="storeRate">—</strong>
+                        </div>
+                        <div class="metric">
+                            <span>Per capita income</span>
+                            <strong id="income">—</strong>
+                        </div>
+                        <div class="metric">
+                            <span>People of color</span>
+                            <strong id="pocPercent">—</strong>
+                        </div>
+                        <div class="metric">
+                            <span>Households without vehicles</span>
+                            <strong id="noVehicles">—</strong>
+                        </div>
+                    </div>
+                </div>
+                <!-- CHART -->
+                <div class="panel">
+                    <h2>Compare Neighborhoods</h2>
+                    <p>
+                        Grocery stores per 10,000 residents.
+                        Click a bar to select an area.
+                    </p>
+                    <div class="chart-container">
+                        <canvas id="groceryChart"></canvas>
+                    </div>
+                </div>
+            </div>
+        </section>
+        <section class="panel description">
+            <h2>About This Map</h2>
+            <p>
+                This project explores how grocery store access
+                varies across Seattle's Community Reporting Areas.
+                Grocery access is measured using the number of
+                grocery store locations per 10,000 residents.
+            </p>
+            <p>
+                Store counts do not account for affordability,
+                store size, food quality, cultural relevance,
+                or actual walking and transit access.
+            </p>
+        </section>
+    </main>
+    <footer>
+        Data: Seattle GIS Business Licenses and
+        Seattle Neighborhood ACS Data
+    </footer>
+    <script>
+
+        mapboxgl.accessToken = "pk.eyJ1IjoiZXBsam9hIiwiYSI6ImNtdXp2bHhocTAwMTcyeXByeG1neGs3bWgifQ.gD-Q8YP6w11yzlrBOrkQXQ";
+        
+        // 2. DATA VARIABLES
+        const neighborhoodUrl = "data/seattle_grocery.geojson";
+        const storeUrl = "data/grocery_store.geojson";
+        let neighborhoods = [];
+        let stores = [];
+        let selectedId = null;
+        let groceryChart = null;
+
+        // 3. CREATE MAP
+        const map = new mapboxgl.Map({
+            container: "map",
+            style: "mapbox://styles/mapbox/light-v11",
+            center: [-122.335, 47.606],
+            zoom: 10.4
+        });
+        map.addControl(new mapboxgl.NavigationControl());
+        map.addControl(new mapboxgl.ScaleControl());
+
+        // 4. HELPER FUNCTIONS
+        function getName(feature) {
+            return feature.properties.NEIGH_NAME;
+        }
+        function getRate(feature) {
+            const population =
+                Number(feature.properties.TOTAL_POPULATION);
+            const count =
+                Number(feature.properties.STORE_COUNT);
+            if (population > 0) {
+                return count / population * 10000;
+            }
+            return 0;
+        }
+        function formatNumber(value) {
+            if (value == null || value === "") {
+                return "—";
+            }
+            return Number(value).toLocaleString("en-US");
+        }
+        function calculateBounds(features) {
+            const bounds = new mapboxgl.LngLatBounds();
+            features.forEach(feature => {
+                const bbox = turf.bbox(feature);
+                bounds.extend([bbox[0], bbox[1]]);
+                bounds.extend([bbox[2], bbox[3]]);
+            });
+            return bounds;
+        }
+
+        // 5. SELECT NEIGHBORHOOD
+        function selectNeighborhood(feature) {
+            if (!feature) return;
+            if (selectedId !== null) {
+                map.setFeatureState(
+                    {
+                        source: "neighborhoods",
+                        id: selectedId
+                    },
+                    {
+                        selected: false
+                    }
+                );
+            }
+            selectedId = feature.id;
+            const p = feature.properties;
+            document.getElementById("selectedName").textContent =
+                getName(feature);
+            document.getElementById("selectionPrompt").textContent =
+                "Selected Community Reporting Area";
+            document.getElementById("population").textContent =
+                formatNumber(p.TOTAL_POPULATION);
+            document.getElementById("storeCount").textContent =
+                formatNumber(p.STORE_COUNT);
+            document.getElementById("storeRate").textContent =
+                getRate(feature).toFixed(2);
+            document.getElementById("income").textContent =
+                p.PER_CAPITA_INCOME == null
+                    ? "—"
+                    : "$" + formatNumber(p.PER_CAPITA_INCOME);
+            document.getElementById("pocPercent").textContent =
+                p.PEOPLE_OF_COLOR_PERCENT == null
+                    ? "—"
+                    : Number(p.PEOPLE_OF_COLOR_PERCENT).toFixed(1) + "%";
+            document.getElementById("noVehicles").textContent =
+                formatNumber(p.NO_VEHICLES_AVAILABLE);
+            map.setFeatureState(
+                {
+                    source: "neighborhoods",
+                    id: feature.id
+                },
+                {
+                    selected: true
+                }
+            );
+            document.getElementById("neighborhoodSelect").value =
+                String(feature.id);
+            map.fitBounds(turf.bbox(feature), {
+                padding: 70,
+                maxZoom: 13.5,
+                duration: 700
+            });
+            updateChartHighlight();
+        }
+
+        // 6. RESET MAP
+        function resetMap() {
+            if (selectedId !== null) {
+                map.setFeatureState(
+                    {
+                        source: "neighborhoods",
+                        id: selectedId
+                    },
+                    {
+                        selected: false
+                    }
+                );
+            }
+            selectedId = null;
+            document.getElementById("neighborhoodSelect").value = "";
+            document.getElementById("selectedName").textContent =
+                "Seattle Overview";
+            document.getElementById("selectionPrompt").textContent =
+                "Click a neighborhood to see its information.";
+            [
+                "population",
+                "storeCount",
+                "storeRate",
+                "income",
+                "pocPercent",
+                "noVehicles"
+            ].forEach(id => {
+                document.getElementById(id).textContent = "—";
+            });
+            updateChartHighlight();
+            map.fitBounds(calculateBounds(neighborhoods), {
+                padding: 35,
+                duration: 700
+            });
+        }
+
+        // 7. BUILD DROPDOWN
+        function buildDropdown() {
+            const select =
+                document.getElementById("neighborhoodSelect");
+            const sorted = [...neighborhoods].sort(
+                (a, b) => getName(a).localeCompare(getName(b))
+            );
+            sorted.forEach(feature => {
+                const option = document.createElement("option");
+                option.value = feature.id;
+                option.textContent = getName(feature);
+                select.appendChild(option);
+            });
+            select.addEventListener("change", () => {
+                const feature = neighborhoods.find(
+                    f => String(f.id) === select.value
+                );
+                if (feature) {
+                    selectNeighborhood(feature);
+                }
+            });
+        }
+
+        // 8. BUILD CHART
+        function buildChart() {
+            const sorted = [...neighborhoods].sort(
+                (a, b) => getRate(a) - getRate(b)
+            );
+            const ctx = document.getElementById("groceryChart");
+            groceryChart = new Chart(ctx, {
+                type: "bar",
+                data: {
+                    labels: sorted.map(getName),
+                    datasets: [{
+                        label: "Stores per 10,000 residents",
+                        data: sorted.map(getRate),
+                        backgroundColor: "#5c9a78",
+                        borderRadius: 3
+                    }]
+                },
+                options: {
+                    indexAxis: "y",
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    onClick: (event, elements) => {
+                        if (!elements.length) return;
+                        const index = elements[0].index;
+                        const name = groceryChart.data.labels[index];
+                        const feature = neighborhoods.find(
+                            f => getName(f) === name
+                        );
+                        if (feature) {
+                            selectNeighborhood(feature);
+                        }
+                    },
+                    plugins: {
+                        legend: {
+                            display: false
+                        }
+                    },
+                    scales: {
+                        x: {
+                            beginAtZero: true,
+                            title: {
+                                display: true,
+                                text: "Stores per 10,000 residents"
+                            }
+                        },
+                        y: {
+                            ticks: {
+                                autoSkip: false,
+                                font: {
+                                    size: 9
+                                }
+                            }
+                        }
+                    }
+                }
+            });
+            ctx.style.height = Math.max(
+                500,
+                sorted.length * 23
+            ) + "px";
+        }
+
+        // 9. UPDATE CHART HIGHLIGHT
+        function updateChartHighlight() {
+            if (!groceryChart) return;
+            const selected = neighborhoods.find(
+                f => f.id === selectedId
+            );
+            groceryChart.data.datasets[0].backgroundColor =
+                groceryChart.data.labels.map(name => {
+                    if (selected && name === getName(selected)) {
+                        return "#e47c39";
+                    }
+                    return "#5c9a78";
+                });
+            groceryChart.update("none");
+        }
+
+        // 10. ADD MAP LAYERS
+        function addMapLayers() {
+            map.addSource("neighborhoods", {
+                type: "geojson",
+                data: {
+                    type: "FeatureCollection",
+                    features: neighborhoods
+                }
+            });
+            // Neighborhood polygons
+            map.addLayer({
+                id: "neighborhood-fill",
+                type: "fill",
+                source: "neighborhoods",
+                paint: {
+                    "fill-color": [
+                        "step",
+                        ["get", "STORE_RATE"],
+                        "#f0f3df",
+                        0.1, "#d2e5b4",
+                        1, "#a8d18b",
+                        2, "#74b77b",
+                        4, "#398b68",
+                        8, "#185b49"
+                    ],
+                    "fill-opacity": [
+                        "case",
+                        ["boolean", ["feature-state", "selected"], false],
+                        0.95,
+                        ["boolean", ["feature-state", "hover"], false],
+                        0.88,
+                        0.72
+                    ]
+                }
+            });
+            // Neighborhood outlines
+            map.addLayer({
+                id: "neighborhood-outline",
+                type: "line",
+                source: "neighborhoods",
+                paint: {
+                    "line-color": [
+                        "case",
+                        ["boolean", ["feature-state", "selected"], false],
+                        "#e47c39",
+                        "#ffffff"
+                    ],
+                    "line-width": [
+                        "case",
+                        ["boolean", ["feature-state", "selected"], false],
+                        3,
+                        1
+                    ]
+                }
+            });
+            // Grocery store locations
+            map.addSource("stores", {
+                type: "geojson",
+                data: {
+                    type: "FeatureCollection",
+                    features: stores
+                }
+            });
+            map.addLayer({
+                id: "grocery-store-points",
+                type: "circle",
+                source: "stores",
+                paint: {
+                    "circle-radius": 4,
+                    "circle-color": "#e77c36",
+                    "circle-stroke-color": "#ffffff",
+                    "circle-stroke-width": 1
+                }
+            });
+
+            // Click neighborhood
+            map.on("click", "neighborhood-fill", event => {
+                const feature = neighborhoods.find(
+                    f => f.id === event.features[0].id
+                );
+                selectNeighborhood(feature);
+            });
+            // Hover over neighborhood
+            map.on("mousemove", "neighborhood-fill", event => {
+                map.getCanvas().style.cursor = "pointer";
+                const id = event.features[0].id;
+                if (map.hoveredId !== undefined) {
+                    map.setFeatureState(
+                        {
+                            source: "neighborhoods",
+                            id: map.hoveredId
+                        },
+                        {
+                            hover: false
+                        }
+                    );
+                }
+                map.hoveredId = id;
+                map.setFeatureState(
+                    {
+                        source: "neighborhoods",
+                        id: id
+                    },
+                    {
+                        hover: true
+                    }
+                );
+            });
+            map.on("mouseleave", "neighborhood-fill", () => {
+                map.getCanvas().style.cursor = "";
+                if (map.hoveredId !== undefined) {
+                    map.setFeatureState(
+                        {
+                            source: "neighborhoods",
+                            id: map.hoveredId
+                        },
+                        {
+                            hover: false
+                        }
+                    );
+                }
+                map.hoveredId = undefined;
+            });
+            // Click grocery store
+            map.on("click", "grocery-store-points", event => {
+                const p = event.features[0].properties;
+                const name =
+                    p.BUSLIC_TRADE_NAME ||
+                    p.BUSLIC_LEGAL_NAME ||
+                    "Grocery store";
+                const address =
+                    p.BUSLIC_LOCATION_ADRS_TEXT ||
+                    "Address unavailable";
+                const popup = document.createElement("div");
+                const title = document.createElement("strong");
+                title.textContent = name;
+                const detail = document.createElement("p");
+                detail.textContent = address;
+                popup.append(title, detail);
+                new mapboxgl.Popup()
+                    .setLngLat(event.lngLat)
+                    .setDOMContent(popup)
+                    .addTo(map);
+            });
+            map.on("mouseenter", "grocery-store-points", () => {
+                map.getCanvas().style.cursor = "pointer";
+            });
+            map.on("mouseleave", "grocery-store-points", () => {
+                map.getCanvas().style.cursor = "";
+            });
+        }
+
+        // 12. LOAD DATA
+        async function startDashboard() {
+            try {
+                const [neighborhoodResponse, storeResponse] =
+                    await Promise.all([
+                        fetch(neighborhoodUrl),
+                        fetch(storeUrl)
+                    ]);
+                if (!neighborhoodResponse.ok ||
+                    !storeResponse.ok) {
+                    throw new Error(
+                        "Unable to load GeoJSON files. Check file paths."
+                    );
+                }
+                const neighborhoodData =
+                    await neighborhoodResponse.json();
+                const storeData =
+                    await storeResponse.json();
+                neighborhoods = neighborhoodData.features;
+                stores = storeData.features;
+                // Give each neighborhood a unique ID
+                neighborhoods.forEach((feature, index) => {
+                    feature.id = index;
+                    // Calculate grocery store access rate
+                    feature.properties.STORE_RATE =
+                        getRate(feature);
+                });
+                map.on("load", () => {
+                    addMapLayers();
+                    map.fitBounds(
+                        calculateBounds(neighborhoods),
+                        {
+                            padding: 35,
+                            duration: 0
+                        }
+                    );
+                    buildDropdown();
+                    buildChart();
+                });
+            }
+            catch (error) {
+                console.error(error);
+                document.getElementById("map").textContent =
+                    error.message;
+            }
+        }
+        // 13. MAP CONTROLS
+        document.getElementById("storeToggle")
+            .addEventListener("change", event => {
+                map.setLayoutProperty(
+                    "grocery-store-points",
+                    "visibility",
+                    event.target.checked ? "visible" : "none"
+                );
+            });
+        document.getElementById("resetButton")
+            .addEventListener("click", resetMap);
+        startDashboard();
+    </script>
+</body>
+</html>
